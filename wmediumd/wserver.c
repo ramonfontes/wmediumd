@@ -149,45 +149,73 @@ int accept_connection(int listen_soc) {
     return soc;
 }
 
+/*
+ * Set the SNR of request->from_addr -> request->to_addr and, if both is set,
+ * of the reverse direction as well. Returns a WUPDATE_* result.
+ */
+static u8 set_link_snr(struct request_ctx *ctx, const snr_update_request *request, bool both)
+{
+    const char *kind = both ? "SNR" : "one-way SNR";
+    u8 result;
+
+    if (ctx->ctx->snr_matrix == NULL)
+        return WUPDATE_WRONG_MODE;
+
+    struct station *sender = NULL;
+    struct station *receiver = NULL;
+    struct station *station;
+
+    pthread_rwlock_wrlock(&snr_lock);
+
+    list_for_each_entry(station, &ctx->ctx->stations, list) {
+        if (memcmp(&request->from_addr, station->addr, ETH_ALEN) == 0) {
+            sender = station;
+        }
+        if (memcmp(&request->to_addr, station->addr, ETH_ALEN) == 0) {
+            receiver = station;
+        }
+    }
+
+    if (!sender || !receiver) {
+        w_logf(ctx->ctx, LOG_WARNING,
+               LOG_PREFIX "Could not perform %s update from=" MAC_FMT ", to=" MAC_FMT ", snr=%d; station(s) not found\n",
+               kind, MAC_ARGS(request->from_addr), MAC_ARGS(request->to_addr), request->snr);
+        result = WUPDATE_INTF_NOTFOUND;
+    } else {
+        w_logf(ctx->ctx, LOG_NOTICE, LOG_PREFIX "Performing %s update: from=" MAC_FMT ", to=" MAC_FMT ", snr=%d\n",
+               kind, MAC_ARGS(sender->addr), MAC_ARGS(receiver->addr), request->snr);
+
+        if (both)
+            mirror_link_(ctx, sender->index, receiver->index, request->snr);
+        else
+            ctx->ctx->snr_matrix[ctx->ctx->num_stas * sender->index + receiver->index] = request->snr;
+        result = WUPDATE_SUCCESS;
+    }
+    pthread_rwlock_unlock(&snr_lock);
+    return result;
+}
+
 int handle_snr_update_request(struct request_ctx *ctx, const snr_update_request *request) {
     snr_update_response response;
     response.request = *request;
+    response.update_result = set_link_snr(ctx, request, true);
 
-    if (ctx->ctx->snr_matrix != NULL) {
-    	struct station *sender = NULL;
-    	struct station *receiver = NULL;
-    	struct station *station;
-
-        pthread_rwlock_wrlock(&snr_lock);
-
-        list_for_each_entry(station, &ctx->ctx->stations, list) {
-            if (memcmp(&request->from_addr, station->addr, ETH_ALEN) == 0) {
-                sender = station;
-            }
-            if (memcmp(&request->to_addr, station->addr, ETH_ALEN) == 0) {
-                receiver = station;
-            }
-        }
-
-        if (!sender || !receiver) {
-            w_logf(ctx->ctx, LOG_WARNING,
-                   LOG_PREFIX "Could not perform SNR update from=" MAC_FMT ", to=" MAC_FMT ", snr=%d; station(s) not found\n",
-                   MAC_ARGS(request->from_addr), MAC_ARGS(request->to_addr), request->snr);
-            response.update_result = WUPDATE_INTF_NOTFOUND;
-        } else {
-            w_logf(ctx->ctx, LOG_NOTICE, LOG_PREFIX "Performing SNR update: from=" MAC_FMT ", to=" MAC_FMT ", snr=%d\n",
-                   MAC_ARGS(sender->addr), MAC_ARGS(receiver->addr), request->snr);
-
-            mirror_link_(ctx, sender->index, receiver->index, request->snr);
-            response.update_result = WUPDATE_SUCCESS;
-        }
-        pthread_rwlock_unlock(&snr_lock);
-    } else {
-        response.update_result = WUPDATE_WRONG_MODE;
-    }
     int ret = wserver_send_msg(ctx->sock_fd, &response, snr_update_response);
     if (ret < 0) {
         w_logf(ctx->ctx, LOG_ERR, "Error on SNR update response: %s\n", strerror(abs(ret)));
+        return WACTION_ERROR;
+    }
+    return ret;
+}
+
+int handle_one_way_snr_update_request(struct request_ctx *ctx, const one_way_snr_update_request *request) {
+    one_way_snr_update_response response;
+    response.request = *request;
+    response.update_result = set_link_snr(ctx, request, false);
+
+    int ret = wserver_send_msg(ctx->sock_fd, &response, one_way_snr_update_response);
+    if (ret < 0) {
+        w_logf(ctx->ctx, LOG_ERR, "Error on one-way SNR update response: %s\n", strerror(abs(ret)));
         return WACTION_ERROR;
     }
     return ret;
@@ -559,6 +587,13 @@ int receive_handle_request(struct request_ctx *ctx) {
             return parse_recv_msg_rest_error(ctx->ctx, ret);
         } else {
             return handle_snr_update_request(ctx, &request);
+        }
+    } else if (recv_type == WSERVER_ONE_WAY_SNR_UPDATE_REQUEST_TYPE) {
+        one_way_snr_update_request request;
+        if ((ret = wserver_recv_msg(ctx->sock_fd, &request, one_way_snr_update_request))) {
+            return parse_recv_msg_rest_error(ctx->ctx, ret);
+        } else {
+            return handle_one_way_snr_update_request(ctx, &request);
         }
     } else if (recv_type == WSERVER_ERRPROB_UPDATE_REQUEST_TYPE) {
         errprob_update_request request;

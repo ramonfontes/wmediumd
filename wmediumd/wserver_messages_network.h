@@ -107,6 +107,10 @@ void hton_medium_update_request(medium_update_request *elem);
 
 void hton_medium_update_response(medium_update_response *elem);
 
+void hton_one_way_snr_update_request(one_way_snr_update_request *elem);
+
+void hton_one_way_snr_update_response(one_way_snr_update_response *elem);
+
 void ntoh_base(wserver_msg *elem);
 
 void ntoh_snr_update_request(snr_update_request *elem);
@@ -152,5 +156,9 @@ void ntoh_station_add_response(station_add_response *elem);
 void ntoh_medium_update_request(medium_update_request *elem);
 
 void ntoh_medium_update_response(medium_update_response *elem);
+
+void ntoh_one_way_snr_update_request(one_way_snr_update_request *elem);
+
+void ntoh_one_way_snr_update_response(one_way_snr_update_response *elem);
 
 #endif //WMEDIUMD_WSERVER_MESSAGES_NETWORK_H

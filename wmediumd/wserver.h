@@ -49,6 +49,14 @@ void stop_wserver();
 int handle_snr_update_request(struct request_ctx *ctx, const snr_update_request *request);
 
 /**
+ * Handle a one_way_snr_update_request and pass it to wmediumd: unlike an
+ * snr_update_request, it sets only the direction from_addr -> to_addr
+ * @param ctx The request_ctx context
+ * @param request The received request
+ */
+int handle_one_way_snr_update_request(struct request_ctx *ctx, const one_way_snr_update_request *request);
+
+/**
  * Handle a position_update_request and pass it to wmediumd
  * @param ctx The request_ctx context
  * @param request The received request

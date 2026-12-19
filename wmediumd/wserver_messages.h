@@ -64,6 +64,8 @@
 #define WSERVER_GAUSSIAN_RANDOM_UPDATE_RESPONSE_TYPE 22
 #define WSERVER_MEDIUM_UPDATE_REQUEST_TYPE 23
 #define WSERVER_MEDIUM_UPDATE_RESPONSE_TYPE 24
+#define WSERVER_ONE_WAY_SNR_UPDATE_REQUEST_TYPE 25
+#define WSERVER_ONE_WAY_SNR_UPDATE_RESPONSE_TYPE 26
 
 #define SPECIFIC_MATRIX_MAX_SIZE_IDX (12)
 #define SPECIFIC_MATRIX_MAX_RATE_IDX (12)
@@ -102,6 +104,14 @@ typedef struct __packed {
     snr_update_request request;
     u8 update_result;
 } snr_update_response;
+
+/*
+ * A one-way SNR update sets the SNR of from_addr -> to_addr only, where an
+ * snr_update_request sets both directions of the link. Same layout.
+ */
+typedef snr_update_request one_way_snr_update_request;
+
+typedef snr_update_response one_way_snr_update_response;
 
 typedef struct __packed {
     wserver_msg base;
@@ -322,6 +332,10 @@ int send_medium_update_request(int sock, const medium_update_request *elem);
 
 int send_medium_update_response(int sock, const medium_update_response *elem);
 
+int send_one_way_snr_update_request(int sock, const one_way_snr_update_request *elem);
+
+int send_one_way_snr_update_response(int sock, const one_way_snr_update_response *elem);
+
 int recv_snr_update_request(int sock, snr_update_request *elem);
 
 int recv_snr_update_response(int sock, snr_update_response *elem);
@@ -369,6 +383,10 @@ int recv_station_add_response(int sock, station_add_response *elem);
 int recv_medium_update_request(int sock, medium_update_request *elem);
 
 int recv_medium_update_response(int sock, medium_update_response *elem);
+
+int recv_one_way_snr_update_request(int sock, one_way_snr_update_request *elem);
+
+int recv_one_way_snr_update_response(int sock, one_way_snr_update_response *elem);
 
 double custom_fixed_point_to_floating_point(u32 fixed_point);
 

@@ -310,3 +310,19 @@ void ntoh_medium_update_response(medium_update_response *elem) {
     ntoh_base(&elem->base);
     ntoh_medium_update_request(&elem->request);
 }
+
+void hton_one_way_snr_update_request(one_way_snr_update_request *elem) {
+    hton_snr_update_request(elem);
+}
+
+void hton_one_way_snr_update_response(one_way_snr_update_response *elem) {
+    hton_snr_update_response(elem);
+}
+
+void ntoh_one_way_snr_update_request(one_way_snr_update_request *elem) {
+    ntoh_snr_update_request(elem);
+}
+
+void ntoh_one_way_snr_update_response(one_way_snr_update_response *elem) {
+    ntoh_snr_update_response(elem);
+}

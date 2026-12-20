@@ -14,43 +14,11 @@
 
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof(a[0]))
 
-/* The coding rates of 802.11's convolutional code (IEEE 802.11-2020 17.3.5.6, 19.3.11.6). */
-enum fec_rate {
-	FEC_RATE_1_2,
-	FEC_RATE_2_3,
-	FEC_RATE_3_4,
-	FEC_RATE_5_6,
-};
-
-struct rate {
-	int mbps;
-	int mqam;
-	enum fec_rate fec;
-};
-
 /*
- * rate sets are defined in drivers/net/wireless/mac80211_hwsim.c#hwsim_rates.
+ * The columns of a PER file: the legacy rates of mac80211_hwsim's 2.4 GHz
+ * band (1, 2, 5.5, 11 Mb/s, then 6 to 54 Mb/s); 5 GHz uses the last eight.
  */
-static struct rate rateset[] = {
-	/*
-	 * XXX:
-	 * For rate = 1, 2, 5.5, 11 Mbps, we will use mqam and fec of closest
-	 * rate. Because these rates are not OFDM rate.
-	 */
-	{ .mbps = 10, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 20, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 55, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 110, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 60, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 90, .mqam = 2, .fec = FEC_RATE_3_4 },
-	{ .mbps = 120, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 180, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 240, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 360, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 480, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 540, .mqam = 64, .fec = FEC_RATE_3_4 },
-};
-static size_t rate_len = ARRAY_SIZE(rateset);
+static const size_t rate_len = 12;
 
 static double n_choose_k(double n, double k)
 {
@@ -166,38 +134,29 @@ static double per(double ber, enum fec_rate rate, int frame_len)
 	return 1.0 - pow(1 - prob_uncorrected, 8 * frame_len);
 }
 
-double get_error_prob_from_snr(double snr, unsigned int rate_idx, u32 freq,
-							   int frame_len)
+double modulation_error_prob(double snr, int mqam, enum fec_rate fec,
+			     int frame_len)
 {
-	int m;
-	enum fec_rate fec;
 	double ber;
 
 	if (snr <= 0.0)
 		return 1.0;
 
-	if (freq > 5000)
-		    rate_idx += 4;
-
-	if (rate_idx >= rate_len)
-		return 1.0;
-
-	m = rateset[rate_idx].mqam;
-	fec = rateset[rate_idx].fec;
-
-	if (m == 2)
+	if (mqam == 2)
 		ber = bpsk_ber(snr);
 	else
-		ber = mqam_ber(m, snr);
+		ber = mqam_ber(mqam, snr);
 
 	return per(ber, fec, frame_len);
 }
 
 static double get_error_prob_from_per_matrix(struct wmediumd *ctx, double snr,
-						 unsigned int rate_idx, u32 freq,
+					     const struct tx_rate *rate, u32 freq,
 					     int frame_len, struct station *src,
 					     struct station *dst)
 {
+	/* an HT or VHT rate reads the column of its legacy rate */
+	size_t rate_idx = tx_rate_rx_index(rate, freq);
 	int signal_idx;
 
 	signal_idx = snr + NOISE_LEVEL - ctx->per_matrix_signal_min;
@@ -282,14 +241,4 @@ int read_per_file(struct wmediumd *ctx, const char *file_name)
 	ctx->get_error_prob = get_error_prob_from_per_matrix;
 
 	return EXIT_SUCCESS;
-}
-
-int index_to_rate(size_t index, u32 freq)
-{
-	if (freq > 5000)
-		index += 4;
-	if (index >= rate_len)
-		index = rate_len - 1;
-
-	return rateset[index].mbps;
 }

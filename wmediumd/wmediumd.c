@@ -632,13 +632,20 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 	}
 	frame->signal = snr + NOISE_LEVEL;
 
-	noack = frame_is_mgmt(frame) || is_multicast_ether_addr(dest);
+	/*
+	 * A frame mac80211 sends without an ACK goes out once. A group
+	 * addressed one is lost or not per receiver, at delivery; any other
+	 * frame, management frames included, follows the link.
+	 */
+	noack = (frame->flags & HWSIM_TX_CTL_NO_ACK) ||
+		is_multicast_ether_addr(dest);
 	double choice = -3.14;
 
 	if (use_fixed_random_value(ctx))
 		choice = drand48();
 
-	for (i = 0; i < frame->tx_rates_count && !is_acked; i++) {
+	for (i = 0; i < frame->tx_rates_count && !is_acked && !(noack && i > 0);
+	     i++) {
 
 		rate_idx = frame->tx_rates[i].idx;
 
@@ -657,7 +664,10 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 
 			/* skip ack/backoff/retries for noack frames */
 			if (noack) {
-				is_acked = true;
+				if (!use_fixed_random_value(ctx))
+					choice = drand48();
+				is_acked = is_multicast_ether_addr(dest) ||
+					   choice > error_prob;
 				break;
 			}
 

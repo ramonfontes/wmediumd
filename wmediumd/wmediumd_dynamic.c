@@ -112,7 +112,7 @@ int add_station(struct wmediumd *ctx, const u8 addr[]) {
 
     // Init new station object
     struct station *station;
-    station = malloc(sizeof(*station));
+    station = calloc(1, sizeof(*station));
     if (!station) {
         ret = -ENOMEM;
         goto out;

@@ -14,140 +14,11 @@
 
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof(a[0]))
 
-/* Code rates for convolutional codes */
-enum fec_rate {
-	FEC_RATE_1_2,
-	FEC_RATE_2_3,
-	FEC_RATE_3_4,
-	FEC_RATE_4_5,
-	FEC_RATE_5_6,
-};
-
-struct rate {
-	int mbps;
-	int mqam;
-	enum fec_rate fec;
-};
-
 /*
- * rate sets are defined in drivers/net/wireless/mac80211_hwsim.c#hwsim_rates.
+ * The columns of a PER file: the legacy rates of mac80211_hwsim's 2.4 GHz
+ * band (1, 2, 5.5, 11 Mb/s, then 6 to 54 Mb/s); 5 GHz uses the last eight.
  */
-static struct rate rateset[] = {
-	/*
-	 * XXX:
-	 * For rate = 1, 2, 5.5, 11 Mbps, we will use mqam and fec of closest
-	 * rate. Because these rates are not OFDM rate.
-	 */
-	{ .mbps = 10, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 20, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 55, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 110, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 60, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 90, .mqam = 2, .fec = FEC_RATE_3_4 },
-	{ .mbps = 120, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 180, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 240, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 360, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 480, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 540, .mqam = 64, .fec = FEC_RATE_3_4 },
-};
-static size_t rate_len = ARRAY_SIZE(rateset);
-
-static struct rate rateset_GI_20[] = {
-	/*
-	 * For 802.11n: Based on http://mcsindex.com/
-	 *
-	 */
-	{ .mbps = 65, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 130, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 195, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 260, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 390, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 520, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 585, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 650, .mqam = 64, .fec = FEC_RATE_5_6 },
-	{ .mbps = 130, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 260, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 390, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 520, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 780, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1040, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 1170, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1300, .mqam = 64, .fec = FEC_RATE_4_5 },
-};
-static size_t rate_len_GI_20 = ARRAY_SIZE(rateset_GI_20);
-
-static struct rate rateset_SGI_20[] = {
-	/*
-	 * For 802.11n: Based on http://mcsindex.com/
-	 *
-	 */
-	{ .mbps = 72, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 144, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 217, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 289, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 433, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 578, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 650, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 722, .mqam = 64, .fec = FEC_RATE_5_6 },
-	{ .mbps = 144, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 289, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 433, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 578, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 867, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1156, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 1303, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1444, .mqam = 64, .fec = FEC_RATE_5_6 },
-};
-static size_t rate_len_SGI_20 = ARRAY_SIZE(rateset_SGI_20);
-
-static struct rate rateset_GI_40[] = {
-	/*
-	 * For 802.11n: Based on http://mcsindex.com/
-	 *
-	 */
-	{ .mbps = 135, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 270, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 405, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 540, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 810, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1080, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 1215, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1350, .mqam = 64, .fec = FEC_RATE_5_6 },
-	{ .mbps = 270, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 540, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 810, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1080, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 1620, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 2160, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 2430, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 2700, .mqam = 64, .fec = FEC_RATE_5_6 },
-};
-static size_t rate_len_GI_40 = ARRAY_SIZE(rateset_GI_40);
-
-static struct rate rateset_SGI_40[] = {
-	/*
-	 * For 802.11n: Based on http://mcsindex.com/
-	 *
-	 */
-	{ .mbps = 150, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 300, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 450, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 600, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 900, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1200, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 1350, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1500, .mqam = 64, .fec = FEC_RATE_5_6 },
-	{ .mbps = 300, .mqam = 2, .fec = FEC_RATE_1_2 },
-	{ .mbps = 600, .mqam = 4, .fec = FEC_RATE_1_2 },
-	{ .mbps = 900, .mqam = 4, .fec = FEC_RATE_3_4 },
-	{ .mbps = 1200, .mqam = 16, .fec = FEC_RATE_1_2 },
-	{ .mbps = 1800, .mqam = 16, .fec = FEC_RATE_3_4 },
-	{ .mbps = 2400, .mqam = 64, .fec = FEC_RATE_2_3 },
-	{ .mbps = 2700, .mqam = 64, .fec = FEC_RATE_3_4 },
-	{ .mbps = 3000, .mqam = 64, .fec = FEC_RATE_5_6 },
-};
-static size_t rate_len_SGI_40 = ARRAY_SIZE(rateset_SGI_40);
+static const size_t rate_len = 12;
 
 static double n_choose_k(double n, double k)
 {
@@ -211,19 +82,21 @@ static double mqam_ber(int m, double snr_db)
  */
 static double per(double ber, enum fec_rate rate, int frame_len)
 {
-	/* free distances for each fec_rate */
-	int d_free[] = { 10, 6, 5 };
+	/*
+	 * Free distances and distance spectra (number of paths at d_free + i,
+	 * summed over the puncturing period) of the K=7 (133, 171) code
+	 * punctured as 802.11 does. Also in ns-3's YansErrorRateModel.
+	 */
+	int d_free[] = { 10, 6, 5, 4 };
 
 	/* initial rate code coefficients */
-	double a_d[5][10] = {
+	double a_d[4][10] = {
 		/* FEC_RATE_1_2 */
 		{ 11, 0, 38, 0, 193, 0, 1331, 0, 7275, 0 },
 		/* FEC_RATE_2_3 */
 		{ 1, 16, 48, 158, 642, 2435, 9174, 34701, 131533, 499312 },
 		/* FEC_RATE_3_4 */
 		{ 8, 31, 160, 892, 4512, 23297, 120976, 624304, 3229885, 16721329 },
-		/* FEC_RATE_4_5 */
-		{ 3, 24, 172, 1158, 7408, 48706, 319563, 2094852, 13737566, 90083445 },
 		/* FEC_RATE_5_6 */
 		{ 14, 69, 654, 4996, 39677, 314973, 2503576, 19875546, 157824160, 1253169928 }
 	};
@@ -261,38 +134,29 @@ static double per(double ber, enum fec_rate rate, int frame_len)
 	return 1.0 - pow(1 - prob_uncorrected, 8 * frame_len);
 }
 
-double get_error_prob_from_snr(double snr, unsigned int rate_idx, u32 freq,
-							   int frame_len)
+double modulation_error_prob(double snr, int mqam, enum fec_rate fec,
+			     int frame_len)
 {
-	int m;
-	enum fec_rate fec;
 	double ber;
 
 	if (snr <= 0.0)
 		return 1.0;
 
-	if (freq > 5000)
-		    rate_idx += 4;
-
-	if (rate_idx >= rate_len)
-		return 1.0;
-
-	m = rateset[rate_idx].mqam;
-	fec = rateset[rate_idx].fec;
-
-	if (m == 2)
+	if (mqam == 2)
 		ber = bpsk_ber(snr);
 	else
-		ber = mqam_ber(m, snr);
+		ber = mqam_ber(mqam, snr);
 
 	return per(ber, fec, frame_len);
 }
 
 static double get_error_prob_from_per_matrix(struct wmediumd *ctx, double snr,
-						 unsigned int rate_idx, u32 freq,
+					     const struct tx_rate *rate, u32 freq,
 					     int frame_len, struct station *src,
 					     struct station *dst)
 {
+	/* an HT or VHT rate reads the column of its legacy rate */
+	size_t rate_idx = tx_rate_rx_index(rate, freq);
 	int signal_idx;
 
 	signal_idx = snr + NOISE_LEVEL - ctx->per_matrix_signal_min;
@@ -377,14 +241,4 @@ int read_per_file(struct wmediumd *ctx, const char *file_name)
 	ctx->get_error_prob = get_error_prob_from_per_matrix;
 
 	return EXIT_SUCCESS;
-}
-
-int index_to_rate(size_t index, u32 freq)
-{
-	if (freq > 5000)
-		index += 4;
-	if (index >= rate_len)
-		index = rate_len - 1;
-
-	return rateset[index].mbps;
 }

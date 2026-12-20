@@ -47,7 +47,7 @@ CFLAGS += $(shell $(PKG_CONFIG) --cflags $(NLLIBNAME))
 
 CFLAGS+=-DVERSION_STR=$(VERSION_STR)
 LDFLAGS+=-lconfig -lpthread
-OBJECTS=wmediumd.o wserver.o config.o per.o wmediumd_dynamic.o wserver_messages.o wserver_messages_network.o
+OBJECTS=wmediumd.o wserver.o config.o per.o rates.o wmediumd_dynamic.o wserver_messages.o wserver_messages_network.o
 
 all: wmediumd 
 

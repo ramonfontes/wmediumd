@@ -59,15 +59,15 @@ static int get_link_snr_from_snr_matrix(struct wmediumd *ctx,
 }
 
 static double _get_error_prob_from_snr(struct wmediumd *ctx, double snr,
-					   unsigned int rate_idx, u32 freq,
-					   int frame_len,
+				       const struct tx_rate *rate, u32 freq,
+				       int frame_len,
 				       struct station *src, struct station *dst)
 {
-	return get_error_prob_from_snr(snr, rate_idx, freq, frame_len);
+	return tx_rate_error_prob(rate, snr, frame_len);
 }
 
 static double get_error_prob_from_matrix(struct wmediumd *ctx, double snr,
-					 unsigned int rate_idx, u32 freq,
+					 const struct tx_rate *rate, u32 freq,
 					 int frame_len, struct station *src,
 					 struct station *dst)
 {

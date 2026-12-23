@@ -136,6 +136,7 @@ enum {
 #include "list.h"
 #include "ieee80211.h"
 #include "rates.h"
+#include "frames.h"
 
 typedef uint8_t u8;
 typedef uint32_t u32;
@@ -232,6 +233,8 @@ struct wmediumd {
 	double pmsr_crlb_alpha;		/* >0: derive LOS sigma from the ToA CRLB */
 	double pmsr_brms_ratio;		/* RMS-to-signal bandwidth ratio (B_rms/B) */
 	unsigned short pmsr_xsubi[3];	/* private erand48 state */
+
+	struct frames frames;		/* -f: a record of each frame */
 };
 
 struct hwsim_tx_rate {

@@ -597,6 +597,9 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 	int difs = 2 * slot_time + sifs;
 
 	int retries = 0;
+	struct frame_attempt attempts[FRAMES_MAX_ATTEMPTS];
+	int n_attempts = 0;
+	int tries;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 
@@ -654,6 +657,12 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 					    frame->data_len, station, deststa) :
 			1.0;
 		duration = tx_rate_duration(&rate, frame->data_len, frame->freq);
+		if (n_attempts < FRAMES_MAX_ATTEMPTS)
+			attempts[n_attempts] = (struct frame_attempt) {
+				.idx = frame->tx_rates[i].idx,
+				.flags = frame->tx_rate_flags[i],
+				.txtime = duration,
+			};
 		for (j = 0; j < frame->tx_rates[i].count; j++) {
 			send_time += difs + duration;
 
@@ -682,6 +691,11 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 			}
 			send_time += ack_time_usec;
 		}
+		/* the tries at this rate: all, or up to the one that ended
+		 * the frame */
+		tries = j < frame->tx_rates[i].count ? j + 1 : j;
+		if (tries > 0 && n_attempts < FRAMES_MAX_ATTEMPTS)
+			attempts[n_attempts++].tries = tries;
 	}
 	if (is_acked) {
 		frame->tx_rates[i-1].count = j + 1;
@@ -713,6 +727,10 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
                    station->medium_id, tmpsta->medium_id);
         }
     }
+
+	frames_report(&ctx->frames, &target, send_time, frame->freq,
+		      frame->flags, frame->signal, station->addr, frame->data,
+		      frame->data_len, attempts, n_attempts);
 
 	timespec_add_usec(&target, send_time);
 
@@ -1428,7 +1446,7 @@ out:
 void print_help(int exval)
 {
 	printf("wmediumd v%s - a wireless medium simulator\n", VERSION_STR);
-	printf("wmediumd [-h] [-V] [-a AP_ADDR] [-s] [-l LOG_LVL] [-x FILE] -c FILE\n\n");
+	printf("wmediumd [-h] [-V] [-a AP_ADDR] [-s] [-l LOG_LVL] [-x FILE] [-f PATH] -c FILE\n\n");
 
 	printf("  -h              print this help and exit\n");
 	printf("  -V              print version and exit\n\n");
@@ -1444,6 +1462,8 @@ void print_help(int exval)
 	printf("  -s              start the server on a socket\n");
 	printf("  -d              use the dynamic complex mode\n");
 	printf("                  (server only with matrices for each connection)\n");
+	printf("  -f PATH         send a record of each frame to the Unix datagram\n");
+	printf("                  socket PATH (frames.h)\n");
 	printf("  -a AP_ADDR      Set remote operation mode to associate remotely\n");
 	printf("                  AP_ADDR: IPv4 address or hostname of AP machine\n");
 	printf("                  \"localhost\" if current machine is AP\n");
@@ -1487,7 +1507,9 @@ int main(int argc, char *argv[])
 	bool start_server = false;
 	bool full_dynamic = false;
 
-	while ((opt = getopt(argc, argv, "hVc:l:x:sda:")) != -1) {
+	frames_init(&ctx.frames);
+
+	while ((opt = getopt(argc, argv, "hVc:l:x:sda:f:")) != -1) {
 		switch (opt) {
 		case 'h':
 			print_help(EXIT_SUCCESS);
@@ -1524,6 +1546,14 @@ int main(int argc, char *argv[])
 			break;
 		case 's':
 			start_server = true;
+			break;
+		case 'f':
+			if (frames_open(&ctx.frames, optarg) < 0) {
+				w_flogf(&ctx, LOG_ERR, stderr,
+					"Frame records to %s: %s\n", optarg,
+					strerror(errno));
+				exit(EXIT_FAILURE);
+			}
 			break;
 		case 'a':
 			ap_ip = optarg;

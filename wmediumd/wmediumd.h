@@ -135,6 +135,8 @@ enum {
 
 #include "list.h"
 #include "ieee80211.h"
+#include "rates.h"
+#include "frames.h"
 
 typedef uint8_t u8;
 typedef uint32_t u32;
@@ -213,8 +215,9 @@ struct wmediumd {
 
 	int (*get_link_snr)(struct wmediumd *, struct station *,
 			    struct station *);
-	double (*get_error_prob)(struct wmediumd *, double, unsigned int, u32,
-				 int, struct station *, struct station *);
+	double (*get_error_prob)(struct wmediumd *, double,
+				 const struct tx_rate *, u32, int,
+				 struct station *, struct station *);
 	int (*calc_path_loss)(void *, struct station *,
 			      struct station *);
 	void (*move_stations)(struct wmediumd *);
@@ -230,12 +233,20 @@ struct wmediumd {
 	double pmsr_crlb_alpha;		/* >0: derive LOS sigma from the ToA CRLB */
 	double pmsr_brms_ratio;		/* RMS-to-signal bandwidth ratio (B_rms/B) */
 	unsigned short pmsr_xsubi[3];	/* private erand48 state */
+
+	struct frames frames;		/* -f: a record of each frame */
 };
 
 struct hwsim_tx_rate {
 	signed char idx;
 	unsigned char count;
 };
+
+/* HWSIM_ATTR_TX_INFO_FLAGS: the MAC80211_HWSIM_TX_RC_* flags of each rate */
+struct hwsim_tx_rate_flag {
+	signed char idx;
+	uint16_t flags;
+} __attribute__((packed));
 
 struct frame {
 	struct list_head list;		/* frame queue list */
@@ -249,6 +260,8 @@ struct frame {
 	int tx_rates_count;
 	struct station *sender;
 	struct hwsim_tx_rate tx_rates[IEEE80211_TX_MAX_RATES];
+	/* the flags of each rate; none from a kernel without the attribute */
+	uint16_t tx_rate_flags[IEEE80211_TX_MAX_RATES];
 	size_t data_len;
 	u8 data[0];			/* frame contents */
 };
@@ -289,14 +302,11 @@ struct intf_info {
 };
 
 void station_init_queues(struct station *station);
-double get_error_prob_from_snr(double snr, unsigned int rate_idx, u32 freq,
-			       int frame_len);
 bool timespec_before(struct timespec *t1, struct timespec *t2);
 int set_default_per(struct wmediumd *ctx);
 int read_per_file(struct wmediumd *ctx, const char *file_name);
 int w_logf(struct wmediumd *ctx, u8 level, const char *format, ...);
 int w_flogf(struct wmediumd *ctx, u8 level, FILE *stream, const char *format, ...);
-int index_to_rate(size_t index, u32 freq);
 void detect_mediums(struct wmediumd *ctx, struct station *src, struct station *dest);
 
 #endif /* WMEDIUMD_H_ */

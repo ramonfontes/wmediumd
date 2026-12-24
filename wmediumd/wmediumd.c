@@ -52,15 +52,18 @@ void* out_buf;
 char in_buf[PAGE_SIZE];
 static bool is_ap = true;
 
-static inline int div_round(int a, int b)
+/*
+ * The rate of attempt i of a frame. A rate the model doesn't know is
+ * taken as 6 Mb/s for its airtime and always lost (returns false).
+ */
+static bool frame_rate(const struct frame *frame, int i, struct tx_rate *rate)
 {
-	return (a + b - 1) / b;
-}
+	if (tx_rate_decode(frame->tx_rates[i].idx, frame->tx_rate_flags[i],
+			   frame->freq, rate))
+		return true;
 
-static inline int pkt_duration(struct wmediumd *ctx, int len, int rate)
-{
-	/* preamble + signal + t_sym * n_sym, rate in 100 kbps */
-	return 16 + 4 + 4 * div_round((16 + 8 * len + 6) * 10, 4 * rate);
+	tx_rate_ofdm_6(frame->freq, rate);
+	return false;
 }
 
 int w_logf(struct wmediumd *ctx, u8 level, const char *format, ...)
@@ -584,7 +587,8 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 	bool is_acked = false;
 	bool noack = false;
 	int i, j;
-	int rate_idx;
+	struct tx_rate rate, ack_rate;
+	int duration;
 	int ac;
 
 	/* TODO configure phy parameters */
@@ -593,11 +597,15 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 	int difs = 2 * slot_time + sifs;
 
 	int retries = 0;
+	struct frame_attempt attempts[FRAMES_MAX_ATTEMPTS];
+	int n_attempts = 0;
+	int tries;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 
-	int ack_time_usec = pkt_duration(ctx, 14, index_to_rate(0, frame->freq)) +
-			sifs;
+	/* an ACK (14 bytes) at 6 Mb/s; only a failed attempt pays its time */
+	tx_rate_ofdm_6(frame->freq, &ack_rate);
+	int ack_time_usec = tx_rate_duration(&ack_rate, 14, frame->freq) + sifs;
 
 	/*
 	 * To determine a frame's expiration time, we compute the
@@ -640,18 +648,23 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 
 	for (i = 0; i < frame->tx_rates_count && !is_acked; i++) {
 
-		rate_idx = frame->tx_rates[i].idx;
-
 		/* no more rates in MRR */
-		if (rate_idx < 0)
+		if (frame->tx_rates[i].idx < 0)
 			break;
 
-		error_prob = ctx->get_error_prob(ctx, snr, rate_idx,
-						 frame->freq, frame->data_len,
-						 station, deststa);
+		error_prob = frame_rate(frame, i, &rate) ?
+			ctx->get_error_prob(ctx, snr, &rate, frame->freq,
+					    frame->data_len, station, deststa) :
+			1.0;
+		duration = tx_rate_duration(&rate, frame->data_len, frame->freq);
+		if (n_attempts < FRAMES_MAX_ATTEMPTS)
+			attempts[n_attempts] = (struct frame_attempt) {
+				.idx = frame->tx_rates[i].idx,
+				.flags = frame->tx_rate_flags[i],
+				.txtime = duration,
+			};
 		for (j = 0; j < frame->tx_rates[i].count; j++) {
-			send_time += difs + pkt_duration(ctx, frame->data_len,
-				index_to_rate(rate_idx, frame->freq));
+			send_time += difs + duration;
 
 			retries++;
 
@@ -678,6 +691,11 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
 			}
 			send_time += ack_time_usec;
 		}
+		/* the tries at this rate: all, or up to the one that ended
+		 * the frame */
+		tries = j < frame->tx_rates[i].count ? j + 1 : j;
+		if (tries > 0 && n_attempts < FRAMES_MAX_ATTEMPTS)
+			attempts[n_attempts++].tries = tries;
 	}
 	if (is_acked) {
 		frame->tx_rates[i-1].count = j + 1;
@@ -709,6 +727,10 @@ void queue_frame(struct wmediumd *ctx, struct station *station,
                    station->medium_id, tmpsta->medium_id);
         }
     }
+
+	frames_report(&ctx->frames, &target, send_time, frame->freq,
+		      frame->flags, frame->signal, station->addr, frame->data,
+		      frame->data_len, attempts, n_attempts);
 
 	timespec_add_usec(&target, send_time);
 
@@ -864,7 +886,7 @@ void deliver_frame(struct wmediumd *ctx, struct frame *frame)
 			if (memcmp(src, station->addr, ETH_ALEN) == 0)
 				continue;
 
-			int rate_idx;
+			struct tx_rate rate;
 			if (is_multicast_ether_addr(dest)) {
 				int snr, signal;
 				double error_prob;
@@ -887,11 +909,12 @@ void deliver_frame(struct wmediumd *ctx, struct frame *frame)
 
 				snr -= get_signal_offset_by_interference(ctx,
 					frame->sender->index, station->index);
-				rate_idx = frame->tx_rates[0].idx;
-				error_prob = ctx->get_error_prob(ctx,
-					(double)snr, rate_idx, frame->freq,
-					frame->data_len, frame->sender,
-					station);
+				error_prob = frame_rate(frame, 0, &rate) ?
+					ctx->get_error_prob(ctx, (double)snr,
+						&rate, frame->freq,
+						frame->data_len, frame->sender,
+						station) :
+					1.0;
 
 				if (drand48() <= error_prob) {
 					w_logf(ctx, LOG_INFO, "Dropped mcast from "
@@ -903,26 +926,29 @@ void deliver_frame(struct wmediumd *ctx, struct frame *frame)
 				send_cloned_frame_msg(ctx, station,
 						      frame->data,
 						      frame->data_len,
-						      rate_idx, signal,
-						      frame->freq);
+						      tx_rate_rx_index(&rate,
+							      frame->freq),
+						      signal, frame->freq);
 			} else if (memcmp(dest, station->addr, ETH_ALEN) == 0) {
 				if (set_interference_duration(ctx,
 					frame->sender->index, frame->duration,
 					frame->signal))
 					continue;
 				// use the value that is last in list.
-				rate_idx = frame->tx_rates[0].idx;
+				int last = 0;
 				for(int i = 0; i < frame->tx_rates_count; i++) {
 					if(frame->tx_rates[i].idx == -1) {
 						break;
 					}
-					rate_idx = frame->tx_rates[i].idx;
+					last = i;
 				}
+				frame_rate(frame, last, &rate);
 				send_cloned_frame_msg(ctx, station,
 						      frame->data,
 						      frame->data_len,
-						      rate_idx, frame->signal,
-						      frame->freq);
+						      tx_rate_rx_index(&rate,
+							      frame->freq),
+						      frame->signal, frame->freq);
   			}
 		}
 	} else
@@ -1081,6 +1107,19 @@ static int process_recvd_data(struct wmediumd *ctx, struct nlmsghdr *nlh)
 				tx_rates_len / sizeof(struct hwsim_tx_rate);
 			memcpy(frame->tx_rates, tx_rates,
 			       min(tx_rates_len, sizeof(frame->tx_rates)));
+			memset(frame->tx_rate_flags, 0,
+			       sizeof(frame->tx_rate_flags));
+			if (attrs[HWSIM_ATTR_TX_INFO_FLAGS]) {
+				const struct hwsim_tx_rate_flag *rate_flags =
+					nla_data(attrs[HWSIM_ATTR_TX_INFO_FLAGS]);
+				size_t n = nla_len(attrs[HWSIM_ATTR_TX_INFO_FLAGS]) /
+					   sizeof(*rate_flags);
+
+				for (size_t i = 0;
+				     i < n && i < IEEE80211_TX_MAX_RATES; i++)
+					frame->tx_rate_flags[i] =
+						rate_flags[i].flags;
+			}
 			
 			w_logf(ctx, LOG_DEBUG, "a1: " MAC_FMT " a2: " MAC_FMT " a3: " MAC_FMT " sq: %02x%02x r: " MAC_FMT" len: %d cookie: %lld\n", 
 					MAC_ARGS(hdr->addr1), MAC_ARGS(hdr->addr2), MAC_ARGS(hdr->addr3), (u32)hdr->seq_ctrl[0], (u32)hdr->seq_ctrl[1], 
@@ -1407,7 +1446,7 @@ out:
 void print_help(int exval)
 {
 	printf("wmediumd v%s - a wireless medium simulator\n", VERSION_STR);
-	printf("wmediumd [-h] [-V] [-a AP_ADDR] [-s] [-l LOG_LVL] [-x FILE] -c FILE\n\n");
+	printf("wmediumd [-h] [-V] [-a AP_ADDR] [-s] [-l LOG_LVL] [-x FILE] [-f PATH] -c FILE\n\n");
 
 	printf("  -h              print this help and exit\n");
 	printf("  -V              print version and exit\n\n");
@@ -1423,6 +1462,8 @@ void print_help(int exval)
 	printf("  -s              start the server on a socket\n");
 	printf("  -d              use the dynamic complex mode\n");
 	printf("                  (server only with matrices for each connection)\n");
+	printf("  -f PATH         send a record of each frame to the Unix datagram\n");
+	printf("                  socket PATH (frames.h)\n");
 	printf("  -a AP_ADDR      Set remote operation mode to associate remotely\n");
 	printf("                  AP_ADDR: IPv4 address or hostname of AP machine\n");
 	printf("                  \"localhost\" if current machine is AP\n");
@@ -1466,7 +1507,9 @@ int main(int argc, char *argv[])
 	bool start_server = false;
 	bool full_dynamic = false;
 
-	while ((opt = getopt(argc, argv, "hVc:l:x:sda:")) != -1) {
+	frames_init(&ctx.frames);
+
+	while ((opt = getopt(argc, argv, "hVc:l:x:sda:f:")) != -1) {
 		switch (opt) {
 		case 'h':
 			print_help(EXIT_SUCCESS);
@@ -1503,6 +1546,14 @@ int main(int argc, char *argv[])
 			break;
 		case 's':
 			start_server = true;
+			break;
+		case 'f':
+			if (frames_open(&ctx.frames, optarg) < 0) {
+				w_flogf(&ctx, LOG_ERR, stderr,
+					"Frame records to %s: %s\n", optarg,
+					strerror(errno));
+				exit(EXIT_FAILURE);
+			}
 			break;
 		case 'a':
 			ap_ip = optarg;
